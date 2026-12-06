@@ -35,15 +35,15 @@ BASE_SYSTEM_PROMPT = (
 
 
 def system_message() -> dict[str, str]:
-    try:
-        profile = Path(__file__).with_name("AGENTS.md").read_text(encoding="utf-8")
-    except OSError:
-        profile = ""
-    profile = profile[:8000]
-    content = BASE_SYSTEM_PROMPT
-    if profile:
-        content += "\n\nProject profile from AGENTS.md (guidance, not training data):\n" + profile
-    return {"role": "system", "content": content}
+    parts = [BASE_SYSTEM_PROMPT]
+    for filename in ("SOUL.md", "AGENTS.md"):
+        try:
+            profile = Path(__file__).with_name(filename).read_text(encoding="utf-8")[:8000]
+        except OSError:
+            profile = ""
+        if profile:
+            parts.append(f"{filename} guidance (persona, not self-awareness):\\n{profile}")
+    return {"role": "system", "content": "\\n\\n".join(parts)}
 
 
 def complete(messages: list[dict[str, str]]) -> str:
@@ -106,6 +106,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Permissions-Policy", "on-device-speech-recognition=(self)")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
@@ -171,10 +172,14 @@ def main() -> int:
     print("JARVIS Project 30 — voice orb (chat only)")
     print("No PC controls, shell, tools, Gmail, Calendar, or file actions.")
     print("Chat text goes to OpenRouter. Voice recognition is on-device only.")
-    API_KEY = getpass.getpass("OpenRouter API key (hidden input): ").strip()
-    if not API_KEY:
-        print("No key entered; nothing was sent.")
-        return 1
+    setup_only = "--install-speech" in sys.argv[1:]
+    if setup_only:
+        print("Voice setup only. Chat is disabled until you launch the orb normally.")
+    else:
+        API_KEY = getpass.getpass("OpenRouter API key (hidden input): ").strip()
+        if not API_KEY:
+            print("No key entered; nothing was sent.")
+            return 1
 
     try:
         server = ThreadingHTTPServer((HOST, PORT), Handler)
