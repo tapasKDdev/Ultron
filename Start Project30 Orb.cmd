@@ -1,9 +1,9 @@
 @echo off
 setlocal
 cd /d "%~dp0"
-py -3.12 "%~dp0project30-orb.py"
+python "%~dp0project30-orb.py"
 if errorlevel 1 (
   echo.
-  echo If Python 3.12 is not installed, install Python 3.12 and try again.
+  echo Python 3.12 or later is required.
   pause
 )
