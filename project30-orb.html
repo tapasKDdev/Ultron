@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Ultron — Project 30</title>
+<style>
+  :root { color-scheme: dark; font: 16px/1.5 system-ui, sans-serif; color: #f5f7ff; background: #080b16; }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; overflow: hidden; background: radial-gradient(ellipse at 50% 30%, #192550 0, #0c1021 43%, #070912 100%); }
+  main { height: 100dvh; max-width: 860px; margin: auto; display: grid; grid-template-rows: auto 1fr auto auto; padding: 18px 22px 20px; gap: 12px; }
+  header { text-align: center; }
+  header h1 { margin: 0; letter-spacing: .18em; font-size: 1.1rem; color: #b8c6ff; }
+  #status { margin: 4px 0 0; min-height: 1.5em; color: #99a5c9; font-size: .88rem; }
+  #messages { overflow: auto; padding: 14px; display: flex; flex-direction: column; gap: 10px; scrollbar-color: #3d4d83 transparent; }
+  .bubble { max-width: min(88%, 680px); padding: 11px 15px; border-radius: 16px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .user { align-self: flex-end; background: #26345e; }
+  .assistant { align-self: flex-start; background: #151b30; border: 1px solid #273458; }
+  .orb-zone { display: grid; place-items: center; min-height: 230px; }
+  #orb { width: 178px; height: 178px; border: 1px solid #8ca9ff; border-radius: 50%; cursor: pointer; color: white; background: radial-gradient(circle at 35% 30%, #a1c5ff, #526ff3 35%, #351c9c 67%, #0d1235 78%); box-shadow: 0 0 28px #587bff, inset 0 0 35px #a4caff; transition: transform .25s, box-shadow .25s; }
+  #orb:hover { transform: scale(1.04); box-shadow: 0 0 45px #8ca9ff, inset 0 0 38px #d1e4ff; }
+  #orb.listening { animation: pulse 1.2s ease-in-out infinite alternate; box-shadow: 0 0 62px #ff6dcf, inset 0 0 42px #ffe0f5; }
+  #orb.thinking { animation: pulse .65s ease-in-out infinite alternate; }
+  #orb span { display: block; font-size: .9rem; font-weight: 700; letter-spacing: .12em; text-shadow: 0 1px 10px #07102b; }
+  @keyframes pulse { to { transform: scale(1.08); filter: hue-rotate(35deg); } }
+  form { display: grid; grid-template-columns: 1fr auto auto; gap: 8px; }
+  input { min-width: 0; padding: 12px 14px; border: 1px solid #344166; border-radius: 12px; color: white; background: #101629; font: inherit; }
+  button { border: 1px solid #5067a4; border-radius: 12px; color: white; background: #1a2850; padding: 10px 16px; font: inherit; cursor: pointer; }
+  button:hover { background: #263a70; }
+  button:disabled { opacity: .5; cursor: wait; }
+  #privacy { color: #9da8c9; text-align: center; font-size: .78rem; }
+  #privacy strong { color: #d5dcf5; }
+  @media (max-width: 560px) { main { padding: 12px; } #orb { width: 148px; height: 148px; } .orb-zone { min-height: 190px; } form { grid-template-columns: 1fr auto; } #speakToggle { grid-column: 1 / -1; } }
+  @media (prefers-reduced-motion: reduce) { #orb.listening, #orb.thinking { animation: none; } }
+</style>
+</head>
+<body>
+<main>
+  <header><h1>ULTRON · PROJECT 30</h1><p id="status" role="status">Click the orb to speak, or type below.</p></header>
+  <section id="messages" aria-live="polite" aria-label="Conversation"></section>
+  <section class="orb-zone"><button id="orb" type="button" aria-label="Start local speech recognition"><span>ULTRON</span></button></section>
+  <form id="chat">
+    <input id="prompt" autocomplete="off" placeholder="Talk to Ultron…" aria-label="Message">
+    <button id="send" type="submit">Send</button>
+    <button id="speakToggle" type="button" aria-pressed="true">Voice replies: on</button>
+  </form>
+  <div id="privacy"><strong>Privacy:</strong> microphone starts only after a click. Speech recognition must run on-device; this page will not fall back to a remote speech service. Chat text is sent to OpenRouter.</div>
+</main>
+<script>
+(() => {
+  const status = document.querySelector("#status");
+  const messagesEl = document.querySelector("#messages");
+  const form = document.querySelector("#chat");
+  const prompt = document.querySelector("#prompt");
+  const send = document.querySelector("#send");
+  const orb = document.querySelector("#orb");
+  const speakToggle = document.querySelector("#speakToggle");
+  const history = [];
+  let speaking = true;
+  let busy = false;
+
+  function bubble(role, text) {
+    const el = document.createElement("div");
+    el.className = "bubble " + role;
+    el.textContent = text;
+    messagesEl.appendChild(el);
+    messagesEl.scrollTop = messagesEl.scrollHeight;
+  }
+
+  function say(text) {
+    if (!speaking || !("speechSynthesis" in window)) return;
+    window.speechSynthesis.cancel();
+    const utterance = new SpeechSynthesisUtterance(text);
+    window.speechSynthesis.speak(utterance);
+  }
+
+  async function sendText(text) {
+    const clean = text.trim();
+    if (!clean || busy) return;
+    busy = true;
+    send.disabled = true;
+    orb.classList.add("thinking");
+    status.textContent = "Thinking…";
+    bubble("user", clean);
+    history.push({role: "user", content: clean});
+    prompt.value = "";
+    try {
+      const response = await fetch("/api/chat", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({messages: history.slice(-20)})
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Request failed.");
+      const answer = typeof data.answer === "string" ? data.answer.trim() : "";
+      if (!answer) throw new Error("The model returned no text. Please try again.");
+      history.push({role: "assistant", content: answer});
+      bubble("assistant", answer);
+      say(answer);
+      status.textContent = "Ready. Click the orb to speak, or type below.";
+    } catch (error) {
+      history.pop();
+      status.textContent = error.message || "Could not reach OpenRouter.";
+    } finally {
+      busy = false;
+      send.disabled = false;
+      orb.classList.remove("thinking");
+      prompt.focus();
+    }
+  }
+
+  form.addEventListener("submit", event => {
+    event.preventDefault();
+    sendText(prompt.value);
+  });
+
+  speakToggle.addEventListener("click", () => {
+    speaking = !speaking;
+    speakToggle.textContent = "Voice replies: " + (speaking ? "on" : "off");
+    speakToggle.setAttribute("aria-pressed", String(speaking));
+    if (!speaking && "speechSynthesis" in window) window.speechSynthesis.cancel();
+  });
+
+  const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!Recognition) {
+    orb.disabled = true;
+    status.textContent = "This browser lacks on-device speech recognition. Text chat is ready.";
+  } else {
+    const recognition = new Recognition();
+    recognition.lang = "en-US";
+    recognition.continuous = false;
+    recognition.interimResults = false;
+    if (!("processLocally" in recognition)) {
+      orb.disabled = true;
+      status.textContent = "This browser cannot guarantee local speech recognition. Use text chat.";
+    } else {
+      recognition.processLocally = true;
+      orb.addEventListener("click", () => {
+        if (busy) return;
+        try {
+          recognition.start();
+          orb.classList.add("listening");
+          status.textContent = "Listening on this device…";
+        } catch {
+          status.textContent = "Could not start the microphone. Check browser mic permission.";
+        }
+      });
+      recognition.onresult = event => {
+        const text = event.results?.[0]?.[0]?.transcript?.trim();
+        if (text) sendText(text);
+      };
+      recognition.onerror = event => {
+        const detail = event.error === "language-not-supported"
+          ? "Install the browser's on-device English speech pack, then try again."
+          : "Local speech recognition failed. You can still type.";
+        status.textContent = detail;
+      };
+      recognition.onend = () => {
+        orb.classList.remove("listening");
+        if (status.textContent === "Listening on this device…") {
+          status.textContent = "Ready. Click the orb to speak, or type below.";
+        }
+      };
+    }
+  }
+
+  bubble("assistant", "Hi, I’m Ultron. Tap the orb to speak locally, or type a message.");
+})();
+</script>
+</body>
+</html>
