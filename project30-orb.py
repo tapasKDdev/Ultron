@@ -24,22 +24,31 @@ MODEL = "openrouter/free"
 MAX_TOKENS = 1200
 PAGE = Path(__file__).with_name("project30-orb.html")
 API_KEY = ""
-SYSTEM_MESSAGE = {
-    "role": "system",
-    "content": (
-        "You are Ultron, a helpful chat-only assistant for JARVIS Project 30. "
-        "You are not self-aware. Do not claim consciousness, feelings, private "
-        "experiences, a shell, tools, or access to the user's computer or files. "
-        "You cannot create files or perform actions. When asked for code, provide "
-        "complete code inline. If asked for multiple examples, label each one. "
-        "Be concise and helpful."
-    ),
-}
+BASE_SYSTEM_PROMPT = (
+    "You are Ultron, a helpful chat-only assistant for JARVIS Project 30. "
+    "You are not self-aware. Do not claim consciousness, feelings, private "
+    "experiences, a shell, tools, or access to the user's computer or files. "
+    "You cannot create files or perform actions. When asked for code, provide "
+    "complete code inline. If asked for multiple examples, label each one. "
+    "Be concise and helpful."
+)
+
+
+def system_message() -> dict[str, str]:
+    try:
+        profile = Path(__file__).with_name("AGENTS.md").read_text(encoding="utf-8")
+    except OSError:
+        profile = ""
+    profile = profile[:8000]
+    content = BASE_SYSTEM_PROMPT
+    if profile:
+        content += "\n\nProject profile from AGENTS.md (guidance, not training data):\n" + profile
+    return {"role": "system", "content": content}
 
 
 def complete(messages: list[dict[str, str]]) -> str:
     payload = json.dumps(
-        {"model": MODEL, "messages": [SYSTEM_MESSAGE, *messages], "max_tokens": MAX_TOKENS}
+        {"model": MODEL, "messages": [system_message(), *messages], "max_tokens": MAX_TOKENS}
     ).encode("utf-8")
     request = urllib.request.Request(
         API_URL,
