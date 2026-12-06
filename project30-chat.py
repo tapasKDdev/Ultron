@@ -10,13 +10,22 @@ from __future__ import annotations
 
 import getpass
 import json
-import sys
 import urllib.error
 import urllib.request
 
 API_URL = "https://openrouter.ai/api/v1/chat/completions"
 MODEL = "openrouter/free"
-MAX_TOKENS = 700
+MAX_TOKENS = 1000
+SYSTEM_MESSAGE = {
+    "role": "system",
+    "content": (
+        "You are Ultron, a helpful chat-only assistant. You have no shell, tools, "
+        "computer access, or ability to create files. Never claim that you opened "
+        "a shell, project, app, or file. When asked to write code, provide complete "
+        "code inline in your reply. If the user asks for multiple examples, label "
+        "each one and provide each complete example. Be concise and helpful."
+    ),
+}
 
 
 def ask(messages: list[dict[str, str]], api_key: str) -> str:
@@ -39,24 +48,30 @@ def ask(messages: list[dict[str, str]], api_key: str) -> str:
             result = json.loads(response.read().decode("utf-8"))
     except urllib.error.HTTPError as exc:
         # Do not print the response body; it may include request details.
-        raise RuntimeError(f"OpenRouter returned HTTP {exc.code}. Check the key or wait and retry.") from None
+        raise RuntimeError(
+            f"OpenRouter returned HTTP {exc.code}. Check the key or wait and retry."
+        ) from None
     except urllib.error.URLError as exc:
         raise RuntimeError(f"Could not reach OpenRouter: {exc.reason}") from None
     except (TimeoutError, json.JSONDecodeError):
-        raise RuntimeError("OpenRouter timed out or returned an unreadable response.") from None
+        raise RuntimeError(
+            "OpenRouter timed out or returned an unreadable response."
+        ) from None
 
     try:
-        answer = result["choices"][0]["message"]["content"]
-    except (KeyError, IndexError, TypeError):
+        answer = result["choices"][0]["message"].get("content")
+    except (KeyError, IndexError, TypeError, AttributeError):
         raise RuntimeError("OpenRouter returned no chat answer.") from None
+
     if isinstance(answer, list):
         answer = "".join(
             item.get("text", "") for item in answer if isinstance(item, dict)
         )
-    answer = str(answer).strip()
-    if not answer:
-        raise RuntimeError("The selected free model returned an empty answer.")
-    return answer
+    if not isinstance(answer, str) or not answer.strip():
+        raise RuntimeError(
+            "This free model returned no text. Try again, or use /reset if it repeats."
+        )
+    return answer.strip()
 
 
 def main() -> int:
@@ -70,7 +85,7 @@ def main() -> int:
         print("No key entered; nothing was sent.")
         return 1
 
-    messages: list[dict[str, str]] = []
+    messages: list[dict[str, str]] = [SYSTEM_MESSAGE]
     while True:
         try:
             prompt = input("You: ").strip()
@@ -83,7 +98,7 @@ def main() -> int:
             print("Bye.")
             return 0
         if prompt.lower() == "/reset":
-            messages.clear()
+            messages = [SYSTEM_MESSAGE]
             print("Chat cleared.\n")
             continue
 
