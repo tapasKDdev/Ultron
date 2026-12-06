@@ -9,6 +9,7 @@ endpoint. It has no file, shell, desktop, email, calendar, or PC-control tools.
 from __future__ import annotations
 
 import getpass
+import sys
 import json
 import urllib.error
 import urllib.request
