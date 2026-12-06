@@ -37,7 +37,7 @@ BASE_SYSTEM_PROMPT = (
 
 def system_message() -> dict[str, str]:
     parts = [BASE_SYSTEM_PROMPT]
-    for filename in ("SOUL.md", "AGENTS.md"):
+    for filename in ("SOUL.md",):
         try:
             profile = Path(__file__).with_name(filename).read_text(encoding="utf-8")[:8000]
         except OSError:
